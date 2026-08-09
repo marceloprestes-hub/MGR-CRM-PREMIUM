@@ -1831,26 +1831,59 @@ function calcularScores(respostas){
       return;
     }
 
-    const lista=resposta.data.map(x=>({
-      id:x.uuid || x.id || "",
-      d1Id:x.id || null,
-      clienteId:x.cliente_id || "",
-      clienteNome:x.cliente_nome || "",
-      clienteEmail:x.cliente_email || "",
-      clienteWhatsapp:x.cliente_whatsapp || "",
-      empresa:x.empresa || "",
-      data:x.data || x.data_consultoria || "",
-      hora:x.hora || "",
-      tipo:x.tipo || "Diagnóstico MGR",
-      status:x.status || "Agendada",
-      consultor:x.consultor || "Marcelo Prestes",
-      objetivo:x.objetivo || "",
-      observacoes:x.observacoes || "",
-      diagnosticoStatus:x.diagnostico_status || "Não iniciado",
-      criadoEm:x.criado_em || x.created_at || "",
-      atualizadoEm:x.atualizado_em || x.updated_at || "",
-      sincronizadoD1:true
-    }));
+   const clientes=Store.load("mgr_clientes",[]);
+
+const lista=resposta.data.map(x=>{
+
+  const cliente=clientes.find(c=>
+    x.cliente_id &&
+    [c.id,c.uuid,c.lead_id].some(v=>
+      v && String(v)===String(x.cliente_id)
+    )
+  );
+
+  return {
+    id:x.uuid || x.id || "",
+    d1Id:x.id || null,
+
+    clienteId:x.cliente_id || "",
+
+    clienteNome:
+      x.cliente_nome ||
+      cliente?.nome ||
+      "",
+
+    clienteEmail:
+      x.cliente_email ||
+      cliente?.email ||
+      "",
+
+    clienteWhatsapp:
+      x.cliente_whatsapp ||
+      cliente?.whatsapp ||
+      cliente?.fone ||
+      cliente?.telefone ||
+      "",
+
+    empresa:
+      x.empresa ||
+      cliente?.empresa ||
+      "",
+
+    data:x.data || x.data_consultoria || "",
+    hora:x.hora || "",
+    tipo:x.tipo || "Diagnóstico MGR",
+    status:x.status || "Agendada",
+    consultor:x.consultor || "Marcelo Prestes",
+    objetivo:x.objetivo || "",
+    observacoes:x.observacoes || "",
+    diagnosticoStatus:x.diagnostico_status || "Não iniciado",
+    criadoEm:x.criado_em || x.created_at || "",
+    atualizadoEm:x.atualizado_em || x.updated_at || "",
+    sincronizadoD1:true
+  };
+
+});
 
     this.save(lista);
 
