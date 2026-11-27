@@ -585,10 +585,10 @@ const Views={
  leads:()=>`
 <h1>Leads</h1>
 <div class="subtitle">Cadastro e gerenciamento de leads</div>
-<div style="background:#26364c;border:1px solid #c7a35a;color:#f9e7bd;border-radius:9px;padding:12px;margin:12px 0;font-weight:700">ETAPA 60G — HOMOLOGAÇÃO • Consulta autenticada dos últimos 20 leads do D1. Indicadores representam somente esses registros, NÃO a base inteira. Cadastro, edição, exclusão e conversão desabilitados no módulo principal de Leads. Outros módulos preservados para teste visual; conexões externas bloqueadas. Não utilizar dados reais para operações ou gravações locais nesta etapa.</div>
+<div style="background:#26364c;border:1px solid #c7a35a;color:#f9e7bd;border-radius:9px;padding:12px;margin:12px 0;font-weight:700">ETAPA 60J.1 — HOMOLOGAÇÃO • Consulta autenticada e paginada da carteira de leads do D1. Indicadores representam os registros recuperados nesta consulta. Cadastro, edição, exclusão e conversão desabilitados no módulo principal de Leads. Outros módulos preservados para teste visual; conexões externas bloqueadas. Não utilizar dados reais para operações ou gravações locais nesta etapa.</div>
 
 <div class="cards">
-${Components.card("Consultados (máx. 20)",'<span id="mgr60c-total">—</span>')}
+${Components.card("Leads consultados",'<span id="mgr60c-total">—</span>')}
 ${Components.card("Aguardando validação",'<span id="mgr60c-aguardando">—</span>')}
 ${Components.card("Validados",'<span id="mgr60c-validados">—</span>')}
 ${Components.card("Outros status",'<span id="mgr60c-outros">—</span>')}
@@ -674,10 +674,10 @@ ${Components.card("Outros status",'<span id="mgr60c-outros">—</span>')}
 <div class="section">
 <h3>Leads Cadastrados</h3>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:15px 0">
-<input id="buscaLead" placeholder="Pesquisar nome ou WhatsApp" oninput="Lead.render()" style="padding:10px;border-radius:8px;border:none;flex:1">
-<select id="filtroStatus" onchange="Lead.render()" style="padding:10px;border-radius:8px;border:none">
+<input id="buscaLead" placeholder="Pesquisar nome" oninput="window.leadPagina=1;Lead.render()" style="padding:10px;border-radius:8px;border:none;flex:1">
+<select id="filtroStatus" onchange="window.leadPagina=1;Lead.render()" style="padding:10px;border-radius:8px;border:none">
 <option value="">Todos os status</option>
-<option>Novo</option><option>Em Atendimento</option><option>Contato</option><option>Proposta</option><option>Descartado</option>
+<option>Aguardando validação</option><option>Validado</option><option>Teste</option><option>Novo</option><option>Em Atendimento</option><option>Contato</option><option>Proposta</option><option>Descartado</option>
 </select>
 <select id="ordenacaoLead" onchange="Lead.render()" style="padding:10px;border-radius:8px;border:none">
 <option value="az">Nome A-Z</option>
@@ -1662,15 +1662,31 @@ const Lead={
    throw new Error('Etapa 60: gravação e operações administrativas desabilitadas.');
   if (location.hostname !== 'mgr-crm-visual-homolog.marceloprestes-economista.workers.dev')
    throw new Error('Prévia sem D1: hospede no domínio protegido mgr-crm-visual-homolog.');
-  const resp = await fetch('/api/leads',{method:'GET',credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'});
-  let json={}; try{json=await resp.json()}catch(e){}
-  if(!resp.ok || json.success !== true || !Array.isArray(json.data))
-   throw new Error(json.message || `Falha na leitura autenticada: HTTP ${resp.status}`);
-  return json;
+  // 60J.1: leitura completa, somente GET, com cursor decrescente e validação de cada lote.
+  const dados=[];
+  let cursor=null;
+  for(;;){
+   const params=new URLSearchParams({paginado:'1'});
+   if(cursor!==null)params.set('cursor',String(cursor));
+   const resp=await fetch('/api/leads?'+params.toString(),{method:'GET',credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',redirect:'error'});
+   let json={}; try{json=await resp.json()}catch(e){}
+   if(!resp.ok || json.success!==true || json.fonte!=='D1' || json.paginado!==true || json.gravacao_executada!==false || !Array.isArray(json.data) || json.data.length>100 || json.total_retornado!==json.data.length)
+    throw new Error('Falha na leitura autenticada: HTTP '+resp.status);
+   let anterior=cursor;
+   for(const l of json.data){
+    if(!l || !Number.isSafeInteger(l.id) || l.id<1 || (anterior!==null && l.id>=anterior))throw new Error('Ordem de paginação inválida');
+    anterior=l.id; dados.push(l);
+   }
+   if(json.proximo_cursor===null)return {...json,data:dados,total_retornado:dados.length,lead_161_localizado:dados.some(l=>l.id===161)};
+   if(json.data.length!==100 || !Number.isSafeInteger(json.proximo_cursor) || json.proximo_cursor!==anterior || (cursor!==null && json.proximo_cursor>=cursor))throw new Error('Cursor de paginação inválido');
+   cursor=json.proximo_cursor;
+  }
  },
 
  async carregar(){
+  if(this.consultaEmAndamento)return this.consultaEmAndamento;
   this.carregando=true;
+  this.consultaEmAndamento=(async()=>{
   try{
    const json=await this.api('/leads',{method:'GET'});
    const dados=json.data;
@@ -1680,20 +1696,23 @@ const Lead={
     origem:l.origem||'',campanha:l.campanha||'',status:l.status||'Não informado',obs:l.observacoes||l.obs||'',
     data:l.created_at||l.criado_em||'',remoto:true
    }));
-   this.statusD1='D1_AUTENTICADO_ULTIMOS_20';
+   this.statusD1='D1_AUTENTICADO_COMPLETO';
   }catch(e){
    console.warn('MGR Etapa 60, leitura D1:',e.message);
    this.list=[];
    this.statusD1='INDISPONIVEL';
-  }finally{this.carregando=false;}
+  }finally{this.carregando=false;this.consultaEmAndamento=null;}
+  })();
+  return this.consultaEmAndamento;
  },
 
  async render(){
   const tb=document.getElementById('leadRows'); if(!tb)return;
-  if(this.statusD1==='NAO_CONSULTADO' && !this.carregando){
+  if(this.statusD1==='NAO_CONSULTADO' || this.carregando){
    tb.innerHTML='<tr><td colspan="6">Carregando leads do MGR D1...</td></tr>';
    await this.carregar();
   }
+  if(document.getElementById('leadRows')!==tb)return;
   const q=(document.getElementById('buscaLead')?.value||'').toLowerCase();
   const st=document.getElementById('filtroStatus')?.value||'';
   let dados=this.list.map((l,index)=>({...l,_index:index})).filter(l=>{
@@ -1708,7 +1727,7 @@ const Lead={
   const inicio=(window.leadPagina-1)*porPagina;
   const exibir=dados.slice(inicio,inicio+porPagina);
   const c=document.getElementById('contadorLeads');
-  if(c)c.textContent=this.statusD1==='INDISPONIVEL'?'D1 indisponível — nenhum cache exibido':`${dados.length} registro(s) recentes do D1 (máximo 20) | Página ${window.leadPagina}/${total}`;
+  if(c)c.textContent=this.statusD1==='INDISPONIVEL'?'D1 indisponível — nenhum cache exibido':`${dados.length} registro(s) encontrados no D1 | Página ${window.leadPagina}/${total}`;
   tb.innerHTML=exibir.map(l=>`<tr>
    <td>${esc(l.nome)}</td><td>${esc(l.empresa||'')}</td><td>${esc(l.email||'')}</td><td>${esc(l.fone||'')}</td><td>${esc(l.status)}</td>
    <td style="display:flex;gap:6px;flex-wrap:wrap">
@@ -1717,10 +1736,10 @@ const Lead={
      <button type="button" class="mgr-bh-btn" onclick="MGRConvitePreDiag.abrirPorIndice(${l._index})">📋 Pré-Diagnóstico</button>
      <button disabled title="Desabilitado na Etapa 60" data-desabilitado="Lead.del(${l._index})" style="background:#7f1d1d;color:#fff">Excluir</button>
    </td>
-  </tr>`).join('')||(this.statusD1==='INDISPONIVEL'?'<tr><td colspan="6">Sem conexão autenticada com o D1. Nenhum dado local exibido.</td></tr>':'<tr><td colspan="6">Nenhum lead encontrado neste lote.</td></tr>');
-  // 60C: indicadores estritamente relativos ao lote confirmado pelo D1.
+  </tr>`).join('')||(this.statusD1==='INDISPONIVEL'?'<tr><td colspan="6">Sem conexão autenticada com o D1. Nenhum dado local exibido.</td></tr>':'<tr><td colspan="6">Nenhum lead encontrado nesta pesquisa.</td></tr>');
+  // 60J.1: indicadores relativos à consulta paginada completa.
   const setNumero=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
-  if(this.statusD1==='D1_AUTENTICADO_ULTIMOS_20'){
+  if(this.statusD1==='D1_AUTENTICADO_COMPLETO'){
     const normalizar=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
     const aguardando=this.list.filter(x=>normalizar(x.status).includes('AGUARDANDO')).length;
     const validados=this.list.filter(x=>normalizar(x.status)==='VALIDADO').length;
@@ -1897,7 +1916,7 @@ function atualizarDashboard(){
  const leads=Lead.list||[];
  const clientes=Store.load('mgr_clientes',[]);
  const leadCard=document.getElementById('leadCount');
- if(leadCard) leadCard.textContent=leads.length;
+ if(leadCard) leadCard.textContent=Lead.statusD1==='D1_AUTENTICADO_COMPLETO'?leads.length:'—';
 }
 const _render=App.render.bind(App);
 App.render=function(){_render();atualizarDashboard();}
@@ -5068,7 +5087,7 @@ const lista=resposta.data.map(x=>{
   const clientes=(Array.isArray(Cliente.list)?Cliente.list:[]).filter(c=>!n(c.status).includes("arquiv"));
   const cons=ConsultoriaMGR.list?ConsultoriaMGR.list():[];
   const cards=document.querySelectorAll("#app > .cards .card h2");
-  if(cards[0])cards[0].textContent=leads.length;
+  if(cards[0])cards[0].textContent=Lead.statusD1==='D1_AUTENTICADO_COMPLETO'?leads.length:'—';
   if(cards[1])cards[1].textContent=clientes.length;
   if(cards[2])cards[2].textContent=cons.length;
   if(cards[3])cards[3].textContent=(leads.length?Math.round(clientes.length/leads.length*100):0)+"%";
