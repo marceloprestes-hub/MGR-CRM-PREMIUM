@@ -585,7 +585,7 @@ const Views={
  leads:()=>`
 <h1>Leads</h1>
 <div class="subtitle">Cadastro e gerenciamento de leads</div>
-<div style="background:#26364c;border:1px solid #c7a35a;color:#f9e7bd;border-radius:9px;padding:12px;margin:12px 0;font-weight:700">ETAPA 60J.1 — HOMOLOGAÇÃO • Consulta autenticada e paginada da carteira de leads do D1. Indicadores representam os registros recuperados nesta consulta. Cadastro, edição, exclusão e conversão desabilitados no módulo principal de Leads. Outros módulos preservados para teste visual; conexões externas bloqueadas. Não utilizar dados reais para operações ou gravações locais nesta etapa.</div>
+<div style="background:#26364c;border:1px solid #c7a35a;color:#f9e7bd;border-radius:9px;padding:12px;margin:12px 0;font-weight:700">ETAPA 60K.2 — HOMOLOGAÇÃO • Consulta autenticada e paginada da carteira de leads do D1. Indicadores representam os registros recuperados nesta consulta. Cadastro habilitado para teste controlado. Edição, exclusão e conversão desabilitadas. Outros módulos preservados para teste visual; conexões externas bloqueadas. Utilize apenas dados fictícios até aprovação do cadastro. Demais módulos apenas para teste visual.</div>
 
 <div class="cards">
 ${Components.card("Leads consultados",'<span id="mgr60c-total">—</span>')}
@@ -611,7 +611,7 @@ ${Components.card("Outros status",'<span id="mgr60c-outros">—</span>')}
 <textarea id="obsLead" placeholder="Observações" style="grid-column:1/3;padding:12px;border-radius:8px;border:none"></textarea>
 </div>
 <div style="display:flex;gap:10px;flex-wrap:wrap">
-<button id="btnSalvarLead" disabled title="Desabilitado na Etapa 60" style="padding:12px 18px;border:none;border-radius:8px;background:#d4af37;font-weight:bold;cursor:pointer">Salvar Lead</button>
+<button id="btnSalvarLead" type="button" onclick="MGR60K2Salvar(this)" title="Cadastro autenticado de novo lead" style="padding:12px 18px;border:none;border-radius:8px;background:#d4af37;font-weight:bold;cursor:pointer">Salvar Lead</button>
 <button id="btnCancelarEdicao" disabled title="Desabilitado na Etapa 60" style="display:none;padding:12px 18px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-weight:bold;cursor:pointer">Cancelar edição</button>
 <button type="button" class="mgr-bh-btn" onclick="MGRConvitePreDiag.abrirEdicao()" style="padding:11px 14px">📋 Preparar convite para este lead</button>
 </div>
@@ -25396,6 +25396,27 @@ window.MGRIR1054AO={montar,atualizar,relatorioHTML,get ultimo(){return ultimo}};
     }catch(e){console.warn('MGR: retomada automática indisponível',e)}
   }
 })();
+</script>
+
+<script id="mgr60k2-cadastro">
+async function MGR60K2Salvar(btn){
+ if(btn.disabled)return;
+ if(location.hostname!=='mgr-crm-visual-homolog.marceloprestes-economista.workers.dev'||Lead.editIndex!==-1){alert('Cadastro indisponível neste contexto.');return;}
+ const p=Lead.payloadFormulario(); delete p.telefone;
+ if(!p.nome||!/^\S+@[^\s@]+\.[^\s@]+$/.test(p.email)){alert('Informe nome e e-mail válido.');return;}
+ if(!confirm('Cadastrar este novo lead no D1?'))return;
+ btn.disabled=true;btn.textContent='Salvando...';
+ try{
+ const r=await fetch('/api/leads/cadastro',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(p),redirect:'error',cache:'no-store'});
+ const j=await r.json();
+ if(!r.ok||j.success!==true||j.gravacao_executada!==true||!Number.isSafeInteger(j.lead_id))throw new Error(j.mensagem||'Cadastro não confirmado');
+ if(document.getElementById('btnSalvarLead')===btn)Lead.limparFormulario();
+ if(Lead.consultaEmAndamento)await Lead.consultaEmAndamento;
+ await Lead.carregar(); await Lead.render();
+ alert('Cadastro confirmado no D1. ID '+j.lead_id+(Lead.list.some(l=>l.id===j.lead_id)?' — registro recuperado.':' — atualize a consulta para conferir.'));
+ }catch(e){alert('Cadastro não confirmado: '+e.message+' Confira a carteira antes de repetir.');}
+ finally{btn.disabled=false;btn.textContent='Salvar Lead';}
+}
 </script>
 </body>
 </html>
